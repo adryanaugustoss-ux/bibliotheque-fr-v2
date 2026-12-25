@@ -52,7 +52,50 @@ export default function Home() {
   const [selectedLevel, setSelectedLevel] = useState<string>('TODOS');
   const [selectedBook, setSelectedBook] = useState<Book | null>(null);
 
-  const filteredBooks = MOCK_BOOKS.filter((book) => {
+  const [externalQuery, setExternalQuery] = useState('');
+  const [externalResults, setExternalResults] = useState<Book[]>([]);
+  const [loadingExternal, setLoadingExternal] = useState(false);
+  const [externalError, setExternalError] = useState('');
+  const [importedBooks, setImportedBooks] = useState<Book[]>([]);
+
+  async function handleSearchGoogleBooks(e: React.FormEvent) {
+    e.preventDefault();
+    const query = externalQuery.trim();
+    if (!query) return;
+
+    setLoadingExternal(true);
+    setExternalError('');
+
+    try {
+      const res = await fetch(`/api/google-books?q=${encodeURIComponent(query)}`);
+      const data = (await res.json()) as { books?: Book[]; error?: string };
+
+      if (!res.ok) {
+        setExternalError(data.error || 'Não foi possível buscar no Google Books.');
+        setExternalResults([]);
+        return;
+      }
+
+      setExternalResults(data.books ?? []);
+    } catch {
+      setExternalError('Erro de rede ao consultar o Google Books.');
+      setExternalResults([]);
+    } finally {
+      setLoadingExternal(false);
+    }
+  }
+
+  function handleImportBook(book: Book) {
+    setImportedBooks((prev) => {
+      const alreadyExists = prev.some((item) => item.id === book.id);
+      return alreadyExists ? prev : [book, ...prev];
+    });
+    setSelectedBook(book);
+  }
+
+  const catalogBooks = [...importedBooks, ...MOCK_BOOKS];
+
+  const filteredBooks = catalogBooks.filter((book) => {
     const matchesSearch =
       book.title.toLowerCase().includes(search.toLowerCase()) ||
       book.author.toLowerCase().includes(search.toLowerCase());
@@ -100,70 +143,49 @@ export default function Home() {
         </div>
       </div>
 
-      <div className="max-w-6xl mx-auto px-4 mt-8">
-        <h2 className="text-lg font-bold text-slate-800 mb-4">
-          {selectedLevel === 'TODOS' ? 'Acervo Disponível' : `Obras - Nível ${selectedLevel}`}
-        </h2>
-        {filteredBooks.length === 0 ? (
-          <div className="text-center py-16 bg-white rounded-2xl border border-slate-200">
-            <p className="text-slate-500 text-sm">Nenhum livro encontrado com esses filtros.</p>
-          </div>
-        ) : (
-          <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 gap-6">
-            {filteredBooks.map((book) => (
-              <BookCard key={book.id} book={book} onSelect={setSelectedBook} />
-            ))}
-          </div>
-        )}
-      </div>
+      <section className="max-w-6xl mx-auto px-4 mt-8">
+        <div className="bg-white rounded-2xl border border-slate-200 p-4 sm:p-5 shadow-sm">
+          <h2 className="text-base font-bold text-slate-800 mb-3">
+            Importar do Google Books (Francês)
+          </h2>
 
-      {selectedBook && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4 backdrop-blur-sm">
-          <div className="bg-white rounded-2xl max-w-md w-full p-6 shadow-2xl relative">
+          <form onSubmit={handleSearchGoogleBooks} className="flex flex-col sm:flex-row gap-2">
+            <input
+              type="text"
+              value={externalQuery}
+              onChange={(e) => setExternalQuery(e.target.value)}
+              placeholder="Ex.: Camus, grammaire A2, BD..."
+              className="flex-1 px-4 py-2 text-sm bg-slate-100 rounded-lg focus:outline-none focus:ring-2 focus:ring-indigo-500"
+            />
             <button
-              onClick={() => setSelectedBook(null)}
-              className="absolute top-4 right-4 text-slate-400 hover:text-slate-600 text-xl font-bold"
+              type="submit"
+              disabled={loadingExternal}
+              className="px-4 py-2 bg-indigo-600 text-white text-sm font-semibold rounded-lg hover:bg-indigo-700 disabled:opacity-50"
             >
-              ✕
+              {loadingExternal ? 'Buscando...' : 'Buscar no Google Books'}
             </button>
-            <div className="flex gap-4 mb-4">
-              <img
-                src={selectedBook.cover_url}
-                alt={selectedBook.title}
-                className="w-24 h-32 object-cover rounded-lg shadow"
-              />
-              <div>
-                <span className="inline-block px-2 py-0.5 text-xs font-bold bg-indigo-100 text-indigo-700 rounded mb-1">
-                  {selectedBook.cefr_level} • {selectedBook.category}
-                </span>
-                <h3 className="font-bold text-slate-800 text-lg leading-tight">{selectedBook.title}</h3>
-                <p className="text-sm text-slate-500 mt-1">{selectedBook.author}</p>
-              </div>
-            </div>
-            <div className="border-t border-slate-100 pt-4">
-              <h4 className="text-xs font-semibold uppercase text-slate-400 mb-1">Sinopse</h4>
-              <p className="text-sm text-slate-600 leading-relaxed">{selectedBook.synopsis}</p>
-            </div>
-            <div className="mt-6 flex items-center justify-between border-t border-slate-100 pt-4">
-              <span
-                className={`text-xs font-semibold px-3 py-1 rounded-full ${
-                  selectedBook.status === 'available'
-                    ? 'bg-green-100 text-green-700'
-                    : 'bg-red-100 text-red-700'
-                }`}
-              >
-                {selectedBook.status === 'available' ? 'Disponível na Estante' : 'Emprestado'}
-              </span>
-              <button
-                onClick={() => setSelectedBook(null)}
-                className="px-4 py-2 bg-slate-900 text-white text-xs font-medium rounded-lg hover:bg-slate-800 transition-colors"
-              >
-                Fechar
-              </button>
-            </div>
-          </div>
-        </div>
-      )}
-    </main>
-  );
-}
+          </form>
+
+          {externalError && (
+            <p className="text-xs text-red-600 mt-2">{externalError}</p>
+          )}
+
+          {externalResults.length > 0 && (
+            <div className="mt-4 grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 gap-3">
+              {externalResults.map((book) => (
+                <div
+                  key={book.id}
+                  className="flex items-center gap-3 p-3 rounded-xl border border-slate-200 bg-slate-50"
+                >
+                  <img
+                    src={book.cover_url}
+                    alt={book.title}
+                    className="w-12 h-16 object-cover rounded shrink-0"
+                  />
+                  <div className="min-w-0 flex-1">
+                    <p className="text-xs font-bold text-slate-800 truncate">{book.title}</p>
+                    <p className="text-[11px] text-slate-500 truncate">{book.author}</p>
+                    <button
+                      type="button"
+                      onClick={() => handleImportBook(book)}
+                      className="mt-2 px-2.5 py-1 text-[11px] font-semibold bg-slate-900 text-white rounded-md hover
